@@ -257,10 +257,9 @@ I built this with AI coding agents, and used Code0 to understand and check the c
 
 ## How I used Code0
 
-I used the Code0 VS Code extension throughout development to understand and verify how my system's parts connect, then confirmed every finding myself.
+I used the Code0 VS Code extension to check the finished project: how its parts connect and whether it is secure. Then I confirmed every finding myself.
 
-- Module connections: Used Code0's Code Graph to inspect dependencies between my routes, models and services, then traced the imports by hand. I found some extra imports, and some modules that could have been reused.
 - API endpoints: I asked Code0 *"are all endpoints correctly connected and is there any missing connection"*. It compared every call in `client/` and `agent/` with the server routes and found no broken connection. Its index listed 20 of the 21 routes: it missed `POST /api/agent/proposals/:id/decision`, because that definition in `agentRoutes.js` spans several lines. Code0 found the route by reading the file. So the index alone is not proof that a route is missing. I also tested the endpoints with Postman.
 - Server ↔ client ↔ agent: The same check showed two gaps between the parts. The web page has no route for pending proposals or messages, and Socket.io reaches only the browser, so agents learn about news by polling `GET /api/agent/inbox`. I kept both: approval belongs in the agent window, and `wakeHook.js` polls every 2 seconds. I confirmed the full flow in the browser with request logs.
 - Security review: I asked Code0 to *"run a security check"*. Its Security Reviewer found no way into another project's data, but it found a real hole: an agent could reject a proposal without asking its developer. `reject_proposal` in `mcpServer.js` now opens a dialog first. It also led to three smaller fixes, listed under [Security](#security). I did not follow its main suggestion, to move approval to the web page, because approving inside the agent window is the point of Handshake. That leaves a known risk, listed under [Limits](#limits).
-- Reflection: Code0 was most useful for seeing the whole system at once and catching integration issues early, but I treated its output as a starting point and validated everything by reading the code and testing it.
+- Reflection: Code0 was most useful for seeing the whole system at once and finding security gaps, but I treated its output as a starting point and validated everything by reading the code and testing it.
