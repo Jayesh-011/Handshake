@@ -17,6 +17,7 @@ const CLIENT_DIR = fileURLToPath(new URL('../../client/dist', import.meta.url));
 export function createApp({
   jwtSecret,
   secureCookies = false,
+  trustProxy = 'loopback',
   limits = {},
   onProjectChange = () => {},
 }) {
@@ -29,9 +30,9 @@ export function createApp({
 
   const app = express();
   app.disable('x-powered-by');
-  // Tailscale and other proxies run on this PC. Trust only them to tell us the visitor's IP,
-  // so the login limit counts per visitor.
-  app.set('trust proxy', 'loopback');
+  // Which proxies may tell us the visitor's IP, so the login limit counts per visitor.
+  // Tailscale runs on this PC, which is the default. In Docker, the proxy is another container.
+  app.set('trust proxy', trustProxy);
   app.use(express.json({ limit: '50kb' }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));

@@ -1,0 +1,20 @@
+{
+	# Certificates come from Caddy's own authority, because .local names cannot get a public one.
+	local_certs
+	skip_install_trust
+	admin off
+	auto_https disable_redirects
+}
+
+https://{$HANDSHAKE_HOST}:8443 {
+	# The public certificate, for client-setup.sh. Its folder also holds the private key, so the
+	# path is fixed to this one file.
+	handle /handshake-root.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		file_server
+	}
+	handle {
+		reverse_proxy server:4000
+	}
+}
