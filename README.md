@@ -174,7 +174,7 @@ Runs Handshake on an office server as `https://handshake.local:8443`. The web pa
    cp handshake-name.service ~/.config/systemd/user/
    systemctl --user daemon-reload
    systemctl --user enable --now handshake-name
-   docker --context rootless compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > ~/handshake-root.crt
+   docker --context rootless compose exec -T proxy cat /data/caddy/pki/authorities/handshake/root.crt > ~/handshake-root.crt
    ```
 
 `handshake-name` announces the `.local` name. It is the only part outside Docker, because the name service runs on the host. Give the server a fixed address in your router.
