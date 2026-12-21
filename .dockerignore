@@ -1,0 +1,8 @@
+# Only the source is sent to the image build: no secrets, no local builds, no private notes.
+.git
+**/node_modules
+**/dist
+**/.env
+audit
+research
+PROJECT_STATE.md

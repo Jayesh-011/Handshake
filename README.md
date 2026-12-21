@@ -13,7 +13,7 @@ When a frontend agent and a backend agent work at the same time, they often disa
 
 Nobody has to leave the agent window. The web page only shows the approved contract and the connections.
 
-**Contents:** [Run it](#run-it) · [Connect your agents](#connect-your-agents) · [Work with it](#work-with-it) · [Use it from two PCs](#use-it-from-two-pcs) · [Start at boot](#start-at-boot) · [Problems](#problems) · [How it works](#how-it-works) · [Security](#security) · [Tests](#tests) · [Limits](#limits) · [Bugs fixed on the way](#bugs-fixed-on-the-way) · [How I used AI](#how-i-used-ai) · [How I used Code0](#how-i-used-code0)
+**Contents:** [Run it](#run-it) · [Connect your agents](#connect-your-agents) · [Work with it](#work-with-it) · [When an agent is offline](#when-an-agent-is-offline) · [Use it from two PCs](#use-it-from-two-pcs) · [Host it with rootless Docker](#host-it-with-rootless-docker) · [Start at boot](#start-at-boot) · [Problems](#problems) · [How it works](#how-it-works) · [Security](#security) · [Tests](#tests) · [Limits](#limits) · [Bugs fixed on the way](#bugs-fixed-on-the-way) · [How I used AI](#how-i-used-ai) · [How I used Code0](#how-i-used-code0)
 
 Built with MongoDB, Express, React and Node.js, plus Socket.io for live updates and the Model Context Protocol (MCP) for the agents.
 
@@ -96,6 +96,23 @@ Architecture, login, libraries and other topics work the same way. They are save
 | `inboxHook.js` | On every prompt and after every tool call | Adds new messages, and prints proposals in full |
 | `wakeHook.js` | In the background while the agent is idle | Wakes the agent when a message arrives |
 
+## When an agent is offline
+
+Nothing is lost. The server stores every message and proposal in MongoDB, and each agent collects what it has not read yet. Both sides never need to be online at the same time.
+
+1. Ben's agent sends a proposal while Asha's Claude Code is closed. The proposal waits as `pending`, without a time limit, and the contract does not change.
+2. Asha starts Claude Code. `wakeHook.js` checks her inbox at once and then every 2 seconds, so her agent wakes up and shows the proposal.
+3. She answers. If Ben is offline by then, the result waits for him in the same way.
+
+A message is marked as read only after the agent has shown it. A crash can therefore show a message twice, but not lose it.
+
+| Situation | What happens |
+|---|---|
+| Many messages are waiting | The agent gets up to 20 at a time, oldest first |
+| The server cannot be reached | Sending fails with an error, and the agent has to try again. Stored messages are kept, and `wakeHook.js` keeps trying |
+| A new agent joins | It does not get older messages, but it can read the contract and the pending proposals |
+| A developer stays away | Proposals they have not approved stay pending, because everyone must approve. See [Limits](#limits) |
+
 ## Use it from two PCs
 
 One PC runs the server and MongoDB. The other PCs need only Node.js 22 or newer and Claude Code. Agents only make outgoing calls, so you do not open any router port.
@@ -123,6 +140,72 @@ This setup uses [Tailscale](https://tailscale.com), which gives the server a fix
 3. Follow [Connect your agents](#connect-your-agents) in that browser. The command then contains the Tailscale address. You do not need this repository.
 
 Agents on the server PC can keep `http://127.0.0.1:4000`. To take Handshake off Tailscale, run `sudo tailscale serve --https=8443 off`.
+
+## Host it with rootless Docker
+
+Runs Handshake on an office server as `https://handshake.local:8443`. The web page, API, database and HTTPS proxy run in containers of a [rootless Docker](https://docs.docker.com/engine/security/rootless/), so nothing in them has root rights on the server. It can run next to a normal Docker and leaves its containers alone. Tested on Ubuntu 24.04 with Docker 29.
+
+**On the server**
+
+1. Install what needs `sudo`. Change the network in the last line to yours.
+
+   ```bash
+   sudo apt-get install -y docker-ce-rootless-extras uidmap avahi-utils
+   sudo loginctl enable-linger $USER      # start without a login
+   sudo ufw allow from 192.168.1.0/24 to any port 8443 proto tcp
+   ```
+
+2. Set up rootless Docker. The two settings keep the real address of each visitor, which the login limit needs.
+
+   ```bash
+   mkdir -p ~/.config/docker ~/.config/systemd/user/docker.service.d
+   echo '{ "userland-proxy": false }' > ~/.config/docker/daemon.json
+   printf '[Service]\nEnvironment=DOCKER_IGNORE_BR_NETFILTER_ERROR=1\n' > ~/.config/systemd/user/docker.service.d/handshake.conf
+   dockerd-rootless-setuptool.sh install --force
+   docker context use default             # other projects keep the normal Docker
+   ```
+
+3. Start Handshake. Run this in the `Handshake` folder.
+
+   ```bash
+   cd deploy
+   (umask 077; sed "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/" .env.example > .env)
+   docker --context rootless compose up -d --build
+   cp handshake-name.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now handshake-name
+   docker --context rootless compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > ~/handshake-root.crt
+   ```
+
+`handshake-name` announces the `.local` name. It is the only part outside Docker, because the name service runs on the host. Give the server a fixed address in your router.
+
+**On every developer's PC**
+
+A `.local` name cannot get a public certificate, so Handshake makes its own. A script makes the PC trust it. It needs no `sudo`.
+
+1. The person who runs the server prints the fingerprint of the certificate, and sends it to the team in a way they trust:
+
+   ```bash
+   openssl x509 -in ~/handshake-root.crt -noout -fingerprint -sha256
+   ```
+
+2. Each developer runs this with that fingerprint. The script changes nothing if the certificate does not match it.
+
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/Jayesh-011/Handshake/main/deploy/client-setup.sh
+   bash client-setup.sh https://handshake.local:8443 FINGERPRINT
+   ```
+
+3. Open a new terminal and `https://handshake.local:8443`, and follow [Connect your agents](#connect-your-agents).
+
+The script saves the certificate in `~/.handshake`, sets `NODE_EXTRA_CA_CERTS` in `~/.bashrc` or `~/.zshrc`, adds the certificate to Firefox and Chrome if `certutil` is installed, and checks Node.js and Claude Code. Without `certutil`, import the file in the browser by hand.
+
+| Task | Command in `deploy/` on the server |
+|---|---|
+| Is it running? | `docker --context rootless compose ps` |
+| Logs | `docker --context rootless compose logs -f` |
+| Update | `git pull`, then `docker --context rootless compose up -d --build` |
+| Stop | `docker --context rootless compose down`. Never add `-v`: it deletes the database. |
 
 ## Start at boot
 
@@ -181,6 +264,7 @@ flowchart LR
 | `server/` | API, database models, approval logic, live updates, service file |
 | `agent/` | MCP server and hooks, run on each developer's PC |
 | `client/` | React app: contract and connections |
+| `deploy/` | Container files for rootless Docker |
 
 Design choices:
 
@@ -218,12 +302,13 @@ I had the project checked by the Security Reviewer of Code0. What it found:
 
 ## Tests
 
-MongoDB must be running, and all three folders need `npm install`. The tests use temporary databases and delete them.
+MongoDB must be running, and `server`, `agent` and `client` need `npm install`. The tests use temporary databases and delete them.
 
 ```bash
 (cd server && npm test)
 (cd agent && npm test)
 (cd client && npm test)
+(cd deploy && node --test)
 ```
 
 ## Limits

@@ -18,5 +18,6 @@ export function loadConfig(env = process.env) {
     host: env.HOST || '127.0.0.1',
     port,
     secureCookies: env.NODE_ENV === 'production',
+    trustProxy: env.TRUST_PROXY || 'loopback',
   };
 }
