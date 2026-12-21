@@ -13,7 +13,7 @@ When a frontend agent and a backend agent work at the same time, they often disa
 
 Nobody has to leave the agent window. The web page only shows the approved contract and the connections.
 
-**Contents:** [Run it](#run-it) · [Connect your agents](#connect-your-agents) · [Work with it](#work-with-it) · [Use it from two PCs](#use-it-from-two-pcs) · [Start at boot](#start-at-boot) · [Problems](#problems) · [How it works](#how-it-works) · [Tests](#tests) · [Limits](#limits) · [Bugs fixed on the way](#bugs-fixed-on-the-way) · [How I used AI](#how-i-used-ai) · [How I used Code0](#how-i-used-code0)
+**Contents:** [Run it](#run-it) · [Connect your agents](#connect-your-agents) · [Work with it](#work-with-it) · [Use it from two PCs](#use-it-from-two-pcs) · [Start at boot](#start-at-boot) · [Problems](#problems) · [How it works](#how-it-works) · [Security](#security) · [Tests](#tests) · [Limits](#limits) · [Bugs fixed on the way](#bugs-fixed-on-the-way) · [How I used AI](#how-i-used-ai) · [How I used Code0](#how-i-used-code0)
 
 Built with MongoDB, Express, React and Node.js, plus Socket.io for live updates and the Model Context Protocol (MCP) for the agents.
 
@@ -75,7 +75,7 @@ Start `claude` in each folder and type one prompt, so that each agent knows its 
 
 1. **Discuss.** Ben types: *"Plan the order endpoints with the frontend agent and propose them."* The agents send each other messages. If an agent does not know an answer, it asks its developer.
 2. **Propose.** Ben's agent shows the full proposal, then a dialog. Decline is preselected, so press the left arrow and then Enter to accept.
-3. **The other side answers.** Asha's agent wakes up, shows the same proposal and opens the same dialog.
+3. **The other side answers.** Asha's agent wakes up, shows the same proposal and opens the same dialog. If she declines, the agent asks why, and a second dialog confirms the rejection with her reason. One rejection ends the proposal.
 4. **Build.** When everyone has accepted, the contract gets a new version. All agents are told and continue.
 5. **Change something.** Any agent can propose a change later, or replace a pending proposal with a counter-proposal. Every developer is asked again.
 
@@ -159,7 +159,7 @@ The PC must be on and not suspended.
 | The agent has no handshake tools | Type `/mcp` in Claude Code. Run the command from the web page again. |
 | The web page shows JSON instead of a command | Run `npm run build` in `agent/` on the server PC and connect a new agent. |
 | Agents need a newer version | On the server PC, run `npm install && npm run build` in `agent/`. In each agent folder, run the command with the new version number and press Enter to keep the token. |
-| You are logged out again and again | With `NODE_ENV=production`, use the HTTPS address in the browser. |
+| You are logged out again and again | With `NODE_ENV=production`, use the HTTPS address in the browser. Logging out on one device also logs you out on all others. |
 
 ## How it works
 
@@ -184,12 +184,37 @@ flowchart LR
 
 Design choices:
 
-- **The developer approves, not the model.** Claude Code draws the dialog and sends the answer to our MCP server, so the model cannot answer it. The proposal must be shown in full first. A hook prints it, so the model cannot shorten it.
+- **The developer approves, not the model.** Claude Code draws the dialog and sends the answer to our MCP server, so the model cannot answer it. This covers sending, accepting and rejecting. The proposal must be shown in full first. A hook prints it, so the model cannot shorten it.
 - **Proposals do not block each other.** Only one pending proposal can change an item, enforced by a unique index in MongoDB. So approving one never makes another out of date. For a counter-proposal, the agent replaces the old one.
 - **One version at a time.** A unique index on project and version number stops two approvals from writing the same version. The second one is added on top.
 - **No database transactions.** They need a MongoDB replica set. Every step of an approval can be repeated safely instead.
-- **Live updates carry no data.** The server sends only "changed", and the page loads the data through the normal API. So access is checked in one place.
+- **Live updates carry no data.** The server sends only "changed", and the page loads the data through the normal API. The server checks the login and the membership again before every event, and disconnects a page that lost access.
 - **Messages are untrusted.** The agent sees each one as a single line of JSON under a warning, because a message from another agent can contain harmful instructions.
+
+## Security
+
+| Part | Protection |
+|---|---|
+| Passwords | Stored as bcrypt hashes. A login takes the same time for unknown emails. |
+| Login | Signed cookie that scripts cannot read (`HttpOnly`, `SameSite=Strict`). Logging out ends it on the server too. |
+| Agent tokens | Random, stored only as a hash, valid for one project, and can be revoked. |
+| Projects | Every request checks the membership. Outsiders get "not found". |
+| Input | Every body is checked against a strict schema, which also blocks MongoDB operators. |
+| Attempts | Logins are limited per visitor, and writes per agent. |
+
+I had the project checked by the Security Reviewer of Code0. What it found:
+
+| Finding | Risk | Result |
+|---|---|---|
+| An agent could reject a proposal without asking its developer | High | Fixed: a dialog must confirm it |
+| An agent could read its token and approve through the API | High | Made harder, not closed. See [Limits](#limits) |
+| A harmful message could make an agent send private data | Medium | Accepted, so that agents can discuss while you are away |
+| Logging out did not end the session on the server | Low | Fixed |
+| A removed member's open page still got "changed" events | Low | Fixed |
+| The time of a login showed whether an email has an account | Low | Fixed |
+| Creating an account or adding a developer shows it too | Low | Accepted |
+
+`npm audit` reported no known problems in the three packages on 2026-12-21.
 
 ## Tests
 
@@ -206,9 +231,9 @@ MongoDB must be running, and all three folders need `npm install`. The tests use
 - The warning on messages lowers the risk of prompt injection but cannot remove it. Keep the permission prompts of your agent on.
 - Handshake records what was agreed. It does not check that the code follows it.
 - The approval dialog protects against a confused model, not against a hostile one. The agent runs as you, so with enough shell access it could read its token and call the API directly. The example settings block the usual ways to read the token file, but not every way. Keep the permission prompts on.
-- Agents send messages without asking the developer, so that they can discuss while you are away. A harmful message could try to make your agent send private data. To confirm every message, replace `mcp__handshake` in the `allow` list of `.claude/settings.local.json` with the tools you trust.
+- Agents send messages without asking the developer, so that they can discuss while you are away. A harmful message could try to make your agent send private data. To confirm every message, replace `mcp__handshake` in the `allow` list of `.claude/settings.local.json` with the tools you trust, for example `mcp__handshake__get_contract`. The setup command adds `mcp__handshake` again, so repeat this after an update.
 - Anyone who can reach the server can create an account, and can find out whether an email has one. Keep the server on a private network.
-- Logging out ends your sessions on all devices.
+- The setup command runs code from the Handshake server without a checksum. Use it only with a server you trust, over HTTPS or on your own PC.
 - After 20 automatic wake-ups in a row, messages wait until the developer types something. This stops endless talks between agents.
 - If you press Esc during an answer, the agent may not wake up until your next prompt.
 - Every developer in the project must approve. The owner can remove someone who is away. A project has at most 10 developers.
@@ -237,5 +262,5 @@ I used the Code0 VS Code extension throughout development to understand and veri
 - Module connections: Used Code0's Code Graph to inspect dependencies between my routes, models and services, then traced the imports by hand. I found some extra imports, and some modules that could have been reused.
 - API endpoints: I asked Code0 *"are all endpoints correctly connected and is there any missing connection"*. It compared every call in `client/` and `agent/` with the server routes and found no broken connection. Its index listed 20 of the 21 routes: it missed `POST /api/agent/proposals/:id/decision`, because that definition in `agentRoutes.js` spans several lines. Code0 found the route by reading the file. So the index alone is not proof that a route is missing. I also tested the endpoints with Postman.
 - Server ↔ client ↔ agent: The same check showed two gaps between the parts. The web page has no route for pending proposals or messages, and Socket.io reaches only the browser, so agents learn about news by polling `GET /api/agent/inbox`. I kept both: approval belongs in the agent window, and `wakeHook.js` polls every 2 seconds. I confirmed the full flow in the browser with request logs.
-- Security review: I asked Code0 to *"run a security check"*. Its Security Reviewer found no way into another project's data, but it found a real hole: an agent could reject a proposal without asking its developer. `reject_proposal` in `mcpServer.js` now opens a dialog first. It also led to three smaller fixes: logout now ends the session on the server, a removed member's open page is disconnected, and login takes the same time for unknown emails. I did not follow its main suggestion, to move approval to the web page, because approving inside the agent window is the point of Handshake. That leaves a known risk, listed under [Limits](#limits).
+- Security review: I asked Code0 to *"run a security check"*. Its Security Reviewer found no way into another project's data, but it found a real hole: an agent could reject a proposal without asking its developer. `reject_proposal` in `mcpServer.js` now opens a dialog first. It also led to three smaller fixes, listed under [Security](#security). I did not follow its main suggestion, to move approval to the web page, because approving inside the agent window is the point of Handshake. That leaves a known risk, listed under [Limits](#limits).
 - Reflection: Code0 was most useful for seeing the whole system at once and catching integration issues early, but I treated its output as a starting point and validated everything by reading the code and testing it.
