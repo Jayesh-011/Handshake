@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { endSession, requireDev, startSession } from '../middleware/auth.js';
+import { endSession, findDev, requireDev, startSession } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { schemas, validate } from '../middleware/validate.js';
 import { User } from '../models/User.js';
@@ -23,14 +23,18 @@ export function authRoutes(options) {
     const { email, password } = req.body;
     const user = await User.findOne({ email }).select('+passwordHash');
     // Same answer for both cases, so it does not tell which emails exist.
-    if (!user || !(await user.verifyPassword(password))) {
+    const matches = await (user ? user.verifyPassword(password) : User.verifyNobody(password));
+    if (!matches) {
       throw new HttpError(401, 'Wrong email or password');
     }
     startSession(res, user, options);
     res.json({ user });
   });
 
-  router.post('/logout', (_req, res) => {
+  // Ends the sessions of this dev on all devices, so a copied cookie stops working too.
+  router.post('/logout', async (req, res) => {
+    const user = await findDev(req.headers.cookie, options.jwtSecret);
+    await user?.endSessions();
     endSession(res, options);
     res.status(204).end();
   });

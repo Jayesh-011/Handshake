@@ -75,3 +75,18 @@ test('enforces password length limits', async () => {
   await assert.rejects(user.setPassword('é'.repeat(37)), /72 bytes/); // 74 bytes
   await user.setPassword('a'.repeat(72));
 });
+
+test('a login for an unknown email takes as long as a wrong password', async (t) => {
+  const user = new User({ name: 'T', email: 't@example.com' });
+  await user.setPassword('correct-horse');
+  await User.verifyNobody('warm up');
+  const time = async (check) => {
+    const start = performance.now();
+    assert.equal(await check(), false);
+    return performance.now() - start;
+  };
+  const wrong = await time(() => user.verifyPassword('wrong-password'));
+  const unknown = await time(() => User.verifyNobody('wrong-password'));
+  t.diagnostic(`wrong password ${wrong.toFixed()} ms, unknown email ${unknown.toFixed()} ms`);
+  assert.ok(unknown > wrong / 3, 'the password check is not skipped');
+});

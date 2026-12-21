@@ -24,5 +24,23 @@ export function createLive({ jwtSecret }) {
     }
   });
 
-  return { io, notify: (projectId) => io.to(projectId).emit('changed') };
+  // Checks the login and the membership again, because both can end while a page is open.
+  async function notifySocket(socket, projectId) {
+    const user = await findDev(socket.handshake.headers.cookie, jwtSecret);
+    const project = user && (await findProjectOf(user.id, projectId));
+    debug('notifySocket', 'out:', project ? 'changed' : 'disconnected');
+    if (project) socket.emit('changed');
+    else socket.disconnect(true);
+  }
+
+  async function notify(projectId) {
+    try {
+      const sockets = await io.in(projectId).fetchSockets();
+      await Promise.all(sockets.map((socket) => notifySocket(socket, projectId)));
+    } catch (err) {
+      console.error(err); // the write itself worked, so its answer must not fail
+    }
+  }
+
+  return { io, notify };
 }

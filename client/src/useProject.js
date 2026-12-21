@@ -34,7 +34,15 @@ export function useProject(projectId) {
       setLive(true);
       reload(); // catches changes we missed while offline
     });
-    socket.on('disconnect', () => setLive(false));
+    socket.on('disconnect', (reason) => {
+      setLive(false);
+      // The server closed it because the login or the membership ended. Try once more, because
+      // the developer may have logged in again. The reload shows the error if not.
+      if (reason === 'io server disconnect') {
+        socket.connect();
+        reload();
+      }
+    });
     socket.on('changed', reload);
     return () => socket.close();
   }, [projectId, reload]);

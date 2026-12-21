@@ -12,7 +12,10 @@ const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const cookieOptions = (secure) => ({ httpOnly: true, sameSite: 'strict', secure, path: '/' });
 
 export function startSession(res, user, { jwtSecret, secureCookies }) {
-  const token = jwt.sign({}, jwtSecret, { subject: user.id, expiresIn: SESSION_MS / 1000 });
+  const token = jwt.sign({ version: user.sessionVersion }, jwtSecret, {
+    subject: user.id,
+    expiresIn: SESSION_MS / 1000,
+  });
   res.cookie(COOKIE_NAME, token, { ...cookieOptions(secureCookies), maxAge: SESSION_MS });
 }
 
@@ -28,18 +31,20 @@ function readSessionCookie(cookieHeader) {
   return pair?.slice(COOKIE_NAME.length + 1);
 }
 
-// Returns the dev who owns this login cookie, or null.
+// Returns the dev who owns this login cookie, or null. Null also after a logout.
 export async function findDev(cookieHeader, jwtSecret) {
-  let userId;
+  let session;
   try {
     const token = readSessionCookie(cookieHeader) ?? '';
-    userId = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] }).sub;
+    session = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
   } catch {
     return null;
   }
-  const user = await User.findById(userId);
-  debug('findDev', 'out:', user ? user.id : 'user no longer exists');
-  return user;
+  const user = await User.findById(session.sub);
+  // Cookies from before session versions existed count as version 0.
+  const valid = user?.sessionVersion === (session.version ?? 0);
+  debug('findDev', 'out:', valid ? user.id : 'user or session no longer exists');
+  return valid ? user : null;
 }
 
 // Returns the project if this user is a member, or null.
@@ -49,7 +54,7 @@ export async function findProjectOf(userId, projectId) {
   return project?.isMember(userId) ? project : null;
 }
 
-// For people. Accepts only the login cookie, so an agent token can never approve anything.
+// For people. Accepts only the login cookie, so an agent token cannot manage projects or members.
 export const requireDev = ({ jwtSecret }) =>
   async function checkDev(req, _res, next) {
     req.user = await findDev(req.headers.cookie, jwtSecret);

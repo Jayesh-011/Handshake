@@ -7,7 +7,7 @@ import { startTestApi } from '../../testing/startTestApi.js';
 
 let api;
 before(async () => {
-  api = await startTestApi('auth', { limits: { auth: 12 } });
+  api = await startTestApi('auth', { limits: { auth: 16 } });
 });
 after(() => api?.stop());
 
@@ -62,6 +62,32 @@ test('missing, forged and unsigned sessions are refused', async () => {
   }
 });
 
+test('logout ends every session of the dev, also a copied cookie', async (t) => {
+  const devB = await api.newDev('b');
+  const login = { email: devB.email, password: 'correct-horse' };
+  const second = await api.client()('POST', '/auth/login', login);
+  assert.equal('sessionVersion' in second.body.user, false);
+  const secondCookie = second.headers.get('set-cookie').split(';')[0];
+  const status = async (Cookie) => (await api.client({ Cookie })('GET', '/auth/me')).status;
+  assert.deepEqual([await status(devB.cookie), await status(secondCookie)], [200, 200]);
+
+  assert.equal((await devB.call('POST', '/auth/logout')).status, 204);
+  const after = [await status(devB.cookie), await status(secondCookie)];
+  t.diagnostic(`after logout: ${after}`);
+  assert.deepEqual(after, [401, 401]);
+  assert.equal((await devB.call('POST', '/auth/logout')).status, 204); // twice does no harm
+
+  const again = await api.client()('POST', '/auth/login', login);
+  assert.equal(await status(again.headers.get('set-cookie').split(';')[0]), 200);
+});
+
+test('cookies from before session versions still work', async () => {
+  const devC = await api.newDev('c');
+  const old = jwt.sign({}, 'test-secret-test-secret-test-secret', { subject: devC.id });
+  const me = await api.client({ Cookie: `handshake_session=${old}` })('GET', '/auth/me');
+  assert.equal(me.status, 200);
+});
+
 test('broken JSON and unknown routes give clean errors', async () => {
   const broken = await fetch(`${api.baseUrl}/auth/login`, {
     method: 'POST',
@@ -75,7 +101,7 @@ test('broken JSON and unknown routes give clean errors', async () => {
 test('too many login attempts are blocked', async () => {
   const attempt = () =>
     api.client()('POST', '/auth/login', { email: 'a@example.com', password: 'wrong-password' });
-  const results = await Promise.all(Array.from({ length: 12 }, attempt));
+  const results = await Promise.all(Array.from({ length: 16 }, attempt));
   const blocked = results.find((res) => res.status === 429);
   assert.ok(blocked);
   assert.ok(Number(blocked.headers.get('retry-after')) > 0);

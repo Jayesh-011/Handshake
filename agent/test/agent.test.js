@@ -105,9 +105,36 @@ test('nothing is approved without a yes in the dialog', async () => {
   for (answer of ['decline', 'cancel']) await frontTool('ask_developer', { id });
   assert.equal(await pendingId(frontTool), id); // still waiting, not rejected
 
-  await frontTool('reject_proposal', { proposalId: id, reason: 'Call it price' });
+  const rejection = { proposalId: id, reason: 'Call it price' };
+  for (answer of ['decline', 'cancel']) {
+    assert.match((await frontTool('reject_proposal', rejection)).text, /Nothing was rejected/);
+  }
+  assert.equal(await pendingId(frontTool), id);
+  answer = 'accept';
+  await frontTool('reject_proposal', rejection);
   assert.match((await backTool('check_inbox')).text, /rejected.*Call it price/);
   assert.equal((await contractOf(backTool)).version, 0);
+});
+
+test('a rejection shows the changes and the reason, and needs a proposal that was shown', async (t) => {
+  const dialogs = [];
+  const accept = (message) => {
+    dialogs.push(message);
+    return 'accept';
+  };
+  const [frontTool, backTool] = [await front.connect(accept), await back.connect()];
+  await propose(backTool);
+  const rejection = { proposalId: await pendingId(frontTool), reason: 'No\n\n\u200bneed' };
+  const tooEarly = await frontTool('reject_proposal', rejection);
+  assert.equal(tooEarly.isError, true);
+  assert.match(tooEarly.text, /read_proposal first/);
+  assert.equal(dialogs.length, 0);
+
+  await frontTool('read_proposal', { proposalId: rejection.proposalId });
+  await frontTool('reject_proposal', rejection);
+  t.diagnostic(dialogs[0]);
+  assert.equal(dialogs[0], 'REJECT POST /orders?\nReason: No need');
+  assert.equal((await frontTool('list_proposals')).text, '[]');
 });
 
 test('a client without dialogs cannot approve', async () => {

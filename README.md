@@ -13,7 +13,7 @@ When a frontend agent and a backend agent work at the same time, they often disa
 
 Nobody has to leave the agent window. The web page only shows the approved contract and the connections.
 
-**Contents:** [Run it](#run-it) · [Connect your agents](#connect-your-agents) · [Work with it](#work-with-it) · [Use it from two PCs](#use-it-from-two-pcs) · [Start at boot](#start-at-boot) · [Problems](#problems) · [How it works](#how-it-works) · [Tests](#tests) · [Limits](#limits) · [How I used AI](#how-i-used-ai) · [How I used Code0](#how-i-used-code0)
+**Contents:** [Run it](#run-it) · [Connect your agents](#connect-your-agents) · [Work with it](#work-with-it) · [Use it from two PCs](#use-it-from-two-pcs) · [Start at boot](#start-at-boot) · [Problems](#problems) · [How it works](#how-it-works) · [Tests](#tests) · [Limits](#limits) · [Bugs fixed on the way](#bugs-fixed-on-the-way) · [How I used AI](#how-i-used-ai) · [How I used Code0](#how-i-used-code0)
 
 Built with MongoDB, Express, React and Node.js, plus Socket.io for live updates and the Model Context Protocol (MCP) for the agents.
 
@@ -49,7 +49,7 @@ In the folder where that agent works:
 3. Run the command and paste the token when it asks. The input stays hidden.
 
    ```bash
-   npx -y http://127.0.0.1:4000/api/downloads/handshake-agent-0.3.0.tgz init http://127.0.0.1:4000
+   npx -y http://127.0.0.1:4000/api/downloads/handshake-agent-0.3.1.tgz init http://127.0.0.1:4000
    ```
 
 4. Start `claude` and accept the `handshake` server.
@@ -88,7 +88,7 @@ Architecture, login, libraries and other topics work the same way. They are save
 | `propose_change` | Prepares a proposal and shows it to the developer |
 | `list_proposals`, `read_proposal` | Finds and shows proposals from the other side |
 | `ask_developer` | Opens the Accept or Decline dialog |
-| `reject_proposal` | Sends a rejection with the developer's reason |
+| `reject_proposal` | Sends a rejection, after the developer confirms the reason in a dialog |
 | `whoami` | Shows the agent's name and role |
 
 | Hook | When it runs | What it does |
@@ -205,12 +205,26 @@ MongoDB must be running, and all three folders need `npm install`. The tests use
 
 - The warning on messages lowers the risk of prompt injection but cannot remove it. Keep the permission prompts of your agent on.
 - Handshake records what was agreed. It does not check that the code follows it.
-- The approval dialog protects against a confused model, not against a hostile one. The agent runs as you, so with enough shell access it could read its token and call the API directly. The example settings block Claude Code from reading the token file. Keep the permission prompts on.
+- The approval dialog protects against a confused model, not against a hostile one. The agent runs as you, so with enough shell access it could read its token and call the API directly. The example settings block the usual ways to read the token file, but not every way. Keep the permission prompts on.
+- Agents send messages without asking the developer, so that they can discuss while you are away. A harmful message could try to make your agent send private data. To confirm every message, replace `mcp__handshake` in the `allow` list of `.claude/settings.local.json` with the tools you trust.
+- Anyone who can reach the server can create an account, and can find out whether an email has one. Keep the server on a private network.
+- Logging out ends your sessions on all devices.
 - After 20 automatic wake-ups in a row, messages wait until the developer types something. This stops endless talks between agents.
 - If you press Esc during an answer, the agent may not wake up until your next prompt.
 - Every developer in the project must approve. The owner can remove someone who is away. A project has at most 10 developers.
 - Rate limits and live updates work with one server process.
 - Use HTTPS when the server is not on your own PC. Set `NODE_ENV=production` so that the login cookie is sent only over HTTPS.
+
+## Bugs fixed on the way
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Approving one of eight proposals made the other seven out of date. | Every proposal was tied to one contract version, and each approval creates a new version. | Proposals no longer depend on a version. A unique index in `Proposal.js` allows one pending proposal per item, and one proposal can hold many changes. |
+| The limit of 20 automatic wake-ups could never be reached. | Claude Code delivers a wake-up as a prompt, so the hook thought the developer had typed and reset the counter. | `inboxHook.js` recognises a wake-up by its `<task-notification>` start and does not reset the counter. |
+| An agent was connected but did not find its Handshake tools. | Claude Code loads MCP tools only when needed, and the model did not look for them. | `alwaysLoad` in the MCP configuration. |
+| The approval dialog cut off long proposals. | Claude Code shows only about three lines of text there. | A hook prints the full proposal before the dialog opens. |
+| Behind Tailscale, all visitors would have shared one login limit. | The server saw the address of the proxy, not of the visitor. | Express trusts a proxy on the same PC (`trust proxy` in `app.js`), with a test. |
+| Forms kept the old values after they were sent. | Nothing cleared them after a success. | `Form.jsx` resets the form, but only when the request worked. |
 
 ## How I used AI
 
@@ -221,6 +235,7 @@ I built this with AI coding agents, and used Code0 to understand and check the c
 I used the Code0 VS Code extension throughout development to understand and verify how my system's parts connect, then confirmed every finding myself.
 
 - Module connections: Used Code0's Code Graph to inspect dependencies between my routes, models and services, then traced the imports by hand. I found some extra imports, and some modules that could have been reused.
-- API endpoints: Used Code0 to trace each endpoint from route to handler to database, then tested every one with Postman and fixed some bugs, such as missing body fields and middleware.
-- Server ↔ client ↔ agent: Used Code0 to follow a request end to end across all three components, then confirmed the full flow in the browser with request logs.
+- API endpoints: I asked Code0 *"are all endpoints correctly connected and is there any missing connection"*. It compared every call in `client/` and `agent/` with the server routes and found no broken connection. Its index listed 20 of the 21 routes: it missed `POST /api/agent/proposals/:id/decision`, because that definition in `agentRoutes.js` spans several lines. Code0 found the route by reading the file. So the index alone is not proof that a route is missing. I also tested the endpoints with Postman.
+- Server ↔ client ↔ agent: The same check showed two gaps between the parts. The web page has no route for pending proposals or messages, and Socket.io reaches only the browser, so agents learn about news by polling `GET /api/agent/inbox`. I kept both: approval belongs in the agent window, and `wakeHook.js` polls every 2 seconds. I confirmed the full flow in the browser with request logs.
+- Security review: I asked Code0 to *"run a security check"*. Its Security Reviewer found no way into another project's data, but it found a real hole: an agent could reject a proposal without asking its developer. `reject_proposal` in `mcpServer.js` now opens a dialog first. It also led to three smaller fixes: logout now ends the session on the server, a removed member's open page is disconnected, and login takes the same time for unknown emails. I did not follow its main suggestion, to move approval to the web page, because approving inside the agent window is the point of Handshake. That leaves a known risk, listed under [Limits](#limits).
 - Reflection: Code0 was most useful for seeing the whole system at once and catching integration issues early, but I treated its output as a starting point and validated everything by reading the code and testing it.

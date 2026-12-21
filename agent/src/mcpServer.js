@@ -6,7 +6,7 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { createApi } from './api.js';
 import { CONFIG_FILE, loadConfig, projectDir } from './config.js';
-import { describeProposal, listChanges } from './describe.js';
+import { describeProposal, listChanges, oneLine } from './describe.js';
 import { deliverInbox } from './inbox.js';
 
 const DIALOG_TIMEOUT_MS = 24 * 60 * 60 * 1000; // a developer may be away for a while
@@ -83,7 +83,7 @@ const statusText = ({ status, _id }) =>
 // When a tool throws, the SDK sends the error message to the agent, so it can correct itself.
 function createServer() {
   const server = new McpServer(
-    { name: 'handshake', version: '0.3.0' },
+    { name: 'handshake', version: '0.3.1' },
     { instructions: INSTRUCTIONS, inputRequired: { roundTimeoutMs: DIALOG_TIMEOUT_MS } },
   );
 
@@ -185,12 +185,25 @@ function createServer() {
   server.registerTool(
     'reject_proposal',
     {
-      description: 'Rejects a proposal, after your developer declined it and told you why.',
+      description:
+        'Rejects a proposal, after your developer declined it and told you why. ' +
+        'Opens a dialog where your developer confirms the reason.',
       inputSchema: z.object({ proposalId: z.string(), reason: z.string() }),
     },
-    async ({ proposalId, reason }) => {
+    async ({ proposalId, reason }, ctx) => {
+      const item = shown.get(proposalId);
+      if (!item || item.draft) throw new Error('Call read_proposal first');
+
+      const message = `REJECT ${listChanges(item.changes)}?\nReason: ${oneLine(reason)}`;
+      const { dialog, action } = openDialog(ctx, message);
+      if (dialog) return dialog;
+      if (action !== 'accept') {
+        return reply('Your developer did not confirm. Nothing was rejected. Ask them what to do.');
+      }
+
       const body = { decision: 'reject', reason };
       await call('POST', `/proposals/${proposalId}/decision`, body);
+      shown.delete(proposalId);
       return reply('Rejected. The other agents will see the reason.');
     },
   );

@@ -34,6 +34,9 @@ export function describeProposal(contract, { reason, changes }) {
   return [`Reason: ${indent(reason)}`, '', ...lines].join('\n');
 }
 
+// Text from an agent on one line, for the dialog.
+export const oneLine = (text) => clean(text).replace(/\s+/g, ' ').trim();
+
 // One line with the names only, for the dialog. Claude Code cuts longer dialog texts.
 export function listChanges(changes) {
   const names = changes.map(({ action, title, method, path }) => {

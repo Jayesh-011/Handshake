@@ -80,3 +80,24 @@ test('refuses strangers, outsiders and bad project ids', async () => {
     assert.match(err.message, message);
   }
 });
+
+test('a removed member and a logged out dev are disconnected at the next change', async (t) => {
+  await dev.call('POST', `/projects/${projectId}/members`, { email: outsider.email });
+  const [owner, member] = [connect(dev.cookie, projectId), connect(outsider.cookie, projectId)];
+  await Promise.all([wait(owner, 'connect'), wait(member, 'connect')]);
+
+  const [[reason]] = await Promise.all([
+    wait(member, 'disconnect'),
+    wait(owner, 'changed'),
+    dev.call('DELETE', `/projects/${projectId}/members/${outsider.id}`),
+  ]);
+  t.diagnostic(`removed member: ${reason}`);
+  assert.equal(reason, 'io server disconnect');
+
+  const agent = await api.newAgent(dev, projectId, 'last');
+  await dev.call('POST', '/auth/logout');
+  await Promise.all([
+    wait(owner, 'disconnect'),
+    agent.call('POST', '/agent/messages', { text: 'hi' }),
+  ]);
+});

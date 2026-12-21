@@ -25,12 +25,15 @@ const userSchema = new mongoose.Schema(
     },
     // Hidden from queries. Ask for it with .select('+passwordHash').
     passwordHash: { type: String, required: true, select: false },
+    // Part of every login cookie. Raising it ends all sessions of this user.
+    sessionVersion: { type: Number, default: 0 },
   },
   {
     timestamps: true,
     toJSON: {
       transform: (_doc, json) => {
         delete json.passwordHash;
+        delete json.sessionVersion;
         delete json.__v;
         return json;
       },
@@ -65,6 +68,19 @@ userSchema.methods.verifyPassword = async function verifyPassword(password) {
     typeof password === 'string' && (await bcrypt.compare(password, this.passwordHash));
   debug('verifyPassword', 'out:', matches);
   return matches;
+};
+
+// Takes as long as a real check. So the time of a login does not tell whether the email exists.
+const unusedHash = bcrypt.hash('no user has this password', SALT_ROUNDS);
+userSchema.statics.verifyNobody = async function verifyNobody(password) {
+  await bcrypt.compare(password, await unusedHash);
+  debug('verifyNobody', 'out: false');
+  return false;
+};
+
+userSchema.methods.endSessions = async function endSessions() {
+  await this.model().updateOne({ _id: this.id }, { $inc: { sessionVersion: 1 } });
+  debug('endSessions', 'out: all sessions ended for user', this.id);
 };
 
 export const User = mongoose.model('User', userSchema);
