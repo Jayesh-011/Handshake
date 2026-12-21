@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "handshake": {
+      "alwaysLoad": true,
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/Handshake/agent/src/mcpServer.js"]
+    }
+  }
+}

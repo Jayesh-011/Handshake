@@ -1,0 +1,16 @@
+# Starts the Handshake server at boot (Linux, systemd user service).
+# Replace /ABSOLUTE/PATH/TO and copy to ~/.config/systemd/user/. Steps are in the README.
+[Unit]
+Description=Handshake server
+
+[Service]
+WorkingDirectory=/ABSOLUTE/PATH/TO/Handshake/server
+# The login cookie is then sent only over HTTPS.
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --env-file=.env src/index.js
+# Also covers the case that MongoDB is not ready yet at boot.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

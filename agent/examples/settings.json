@@ -1,0 +1,70 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__handshake"
+    ],
+    "deny": [
+      "Read(./.handshake.json)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "/ABSOLUTE/PATH/TO/Handshake/agent/src/wakeHook.js"
+            ],
+            "asyncRewake": true,
+            "timeout": 86400
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "/ABSOLUTE/PATH/TO/Handshake/agent/src/inboxHook.js"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "/ABSOLUTE/PATH/TO/Handshake/agent/src/inboxHook.js"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "/ABSOLUTE/PATH/TO/Handshake/agent/src/wakeHook.js"
+            ],
+            "asyncRewake": true,
+            "timeout": 86400
+          }
+        ]
+      }
+    ]
+  }
+}

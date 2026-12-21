@@ -1,0 +1,32 @@
+{
+  "name": "handshake-agent",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "handshake-agent": "src/init.js"
+  },
+  "files": [
+    "src",
+    "examples"
+  ],
+  "scripts": {
+    "build": "mkdir -p dist && npm pack --pack-destination dist",
+    "demo": "node demo/twoAgents.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  },
+  "bundleDependencies": [
+    "@modelcontextprotocol/server",
+    "zod"
+  ],
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0"
+  }
+}

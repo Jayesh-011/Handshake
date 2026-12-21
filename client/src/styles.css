@@ -1,0 +1,374 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0b0c0e);
+  --raised: light-dark(#f7f7f8, #131518);
+  --line: light-dark(#e6e7ea, #23262b);
+  --ink: light-dark(#111214, #ededf0);
+  --muted: light-dark(#63666e, #9a9ea8);
+  --blue: light-dark(#1d5fd1, #79aefc);
+  --green: light-dark(#14713d, #6fd39a);
+  --amber: light-dark(#8f5600, #e9b463);
+  --red: light-dark(#bd2a20, #ff8f86);
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 Inter, system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+h4 {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+a {
+  color: inherit;
+}
+code,
+pre {
+  font: 0.87rem/1.6 var(--mono);
+}
+pre {
+  margin: 6px 0 0;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+button,
+input,
+select {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+button,
+select,
+summary {
+  cursor: pointer;
+}
+button:hover,
+select:hover {
+  background: var(--raised);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 550;
+}
+button.primary:hover {
+  opacity: 0.88;
+}
+button.quiet,
+button.link {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+button.quiet {
+  min-height: 30px;
+  padding: 2px 8px;
+  font-size: 0.87rem;
+}
+button.quiet:hover,
+button.link:hover {
+  color: var(--ink);
+}
+button.link {
+  padding-inline: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+@media (max-width: 800px) {
+  /* Bigger targets for fingers. 16px stops phones from zooming into inputs. */
+  button,
+  button.quiet,
+  input,
+  select {
+    min-height: 44px;
+  }
+  input,
+  select {
+    font-size: 16px;
+  }
+}
+form {
+  display: grid;
+  gap: 12px;
+  margin-block: 12px;
+}
+label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+label input {
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px max(16px, calc((100vw - 1120px) / 2));
+  border-bottom: 1px solid var(--line);
+}
+.brand {
+  margin-right: auto;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.page {
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 40px 16px 80px;
+}
+.auth {
+  max-width: 352px;
+  margin: 16vh auto 0;
+  padding: 16px;
+}
+.auth form {
+  margin-top: 24px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 48px;
+  align-items: start;
+}
+@media (max-width: 800px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.narrow {
+  max-width: 352px;
+  margin-top: 40px;
+}
+.muted {
+  color: var(--muted);
+}
+.error {
+  color: var(--red);
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-bottom: 28px;
+}
+.live {
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+.live::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.live.on::before {
+  background: var(--green);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.toolbar input {
+  flex: 1 1 140px;
+}
+.tab {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.tab[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 550;
+}
+.count {
+  margin-left: 7px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.empty {
+  margin: 0;
+  padding: 48px 24px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* One rounded box with a thin line between the rows. */
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.rows:empty {
+  display: none;
+}
+.rows > li + li {
+  border-top: 1px solid var(--line);
+}
+h1 + .rows {
+  margin-top: 24px;
+}
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 12px 16px;
+  text-decoration: none;
+}
+.row:hover {
+  background: var(--raised);
+}
+.row:focus-visible {
+  outline-offset: -2px;
+}
+a.row {
+  justify-content: space-between;
+}
+summary.row {
+  list-style: none;
+}
+summary.row::-webkit-details-marker {
+  display: none;
+}
+summary.row::after {
+  content: '+';
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+details[open] > summary.row::after {
+  content: '−';
+}
+.method {
+  flex: none;
+  width: 4.6em;
+  font-weight: 600;
+}
+.GET {
+  color: var(--blue);
+}
+.POST {
+  color: var(--green);
+}
+.PUT,
+.PATCH {
+  color: var(--amber);
+}
+.DELETE {
+  color: var(--red);
+}
+.bodies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 20px;
+  padding: 14px 16px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--raised);
+}
+.bodies p {
+  margin: 6px 0 0;
+}
+.decision {
+  padding: 14px 16px;
+}
+.decision p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.member {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+}
+.agent {
+  padding-left: 14px;
+}
+.add {
+  margin-top: 10px;
+}
+.add summary {
+  padding-block: 4px;
+  color: var(--muted);
+}
+.add summary:hover {
+  color: var(--ink);
+}
+.token {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--ink);
+  border-radius: 12px;
+}
+.token p {
+  margin: 0;
+}
+.token button {
+  margin-top: 12px;
+}
+/* The token is shown once, so all of it must be visible. */
+.token pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
