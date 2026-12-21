@@ -4,6 +4,23 @@
 - **Method:** read-only code review. Every finding below was checked against the code.
 - **Not done:** `npm audit` was not run. The dependency notes come from the lockfiles only.
 
+## Results after this review
+
+This report describes commit `9dc48a4`, before the fixes. The original text below is unchanged. The fixes are in commit `c4f2348` (server 0.4.1, agent 0.3.1).
+
+| # | Severity | Result |
+|---|----------|--------|
+| 1 | High | **Partly fixed.** Rejecting now needs a dialog, and Bash commands that name `.handshake.json` are blocked. An agent that gets the token in another way can still approve through the API. Approval stays in the agent window by design. |
+| 2 | Medium | **Accepted.** Agents can discuss while the developer is away. The README explains how to confirm every message. |
+| 3 | Low | **Partly fixed.** A login takes the same time for unknown emails. Sign-up and adding a member still show whether an email has an account. |
+| 4 | Low | **Fixed.** Logging out ends all sessions of the account on the server. |
+| 5 | Low | **Fixed.** Login and membership are checked before every update, and a page without access is disconnected. |
+| 6 | Info | **Accepted.** The server is meant for a private network. |
+| 7 | Info | **Accepted.** The README says to use the setup command only with a trusted server. |
+| 8 | To verify | **Open.** An automated test with a simulated proxy passes. It was not checked with a real second PC over Tailscale. |
+
+`npm audit` was run after the review and reported no known problems in the three packages.
+
 ## Summary
 
 The server's access control is solid. No route lets a member or agent of one project reach another project's data.
