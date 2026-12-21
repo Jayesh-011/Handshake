@@ -1,16 +1,29 @@
 {
-	# Certificates come from Caddy's own authority, because .local names cannot get a public one.
-	local_certs
+	# Certificates come from our own authority, because .local names cannot get a public one.
+	# It needs its own name: every Caddy uses the same default name, and Firefox reports
+	# SEC_ERROR_BAD_SIGNATURE when it knows two authorities with one name and different keys.
+	pki {
+		ca handshake {
+			name "Handshake"
+			root_cn "Handshake Root {$HANDSHAKE_HOST}"
+			intermediate_cn "Handshake Intermediate {$HANDSHAKE_HOST}"
+		}
+	}
 	skip_install_trust
 	admin off
 	auto_https disable_redirects
 }
 
 https://{$HANDSHAKE_HOST}:8443 {
+	tls {
+		issuer internal {
+			ca handshake
+		}
+	}
 	# The public certificate, for client-setup.sh. Its folder also holds the private key, so the
 	# path is fixed to this one file.
 	handle /handshake-root.crt {
-		root * /data/caddy/pki/authorities/local
+		root * /data/caddy/pki/authorities/handshake
 		rewrite * /root.crt
 		file_server
 	}
