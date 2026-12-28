@@ -1,0 +1,13 @@
+# Announces handshake.local on the office network. Copy to ~/.config/systemd/user/.
+# The only part outside Docker, because the name service (Avahi) runs on the host.
+[Unit]
+Description=Announce handshake.local
+
+[Service]
+# Reads the address at every start, so a new address needs only a restart of this service.
+ExecStart=/bin/sh -c 'ip=$$(ip -4 route get 1.1.1.1 | sed -n "s/.* src \\([0-9.]*\\).*/\\1/p"); exec avahi-publish -a -R handshake.local "$$ip"'
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

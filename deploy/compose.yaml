@@ -1,0 +1,76 @@
+# Runs Handshake in rootless Docker. The steps are in the README, "Host it with rootless Docker".
+name: handshake
+
+x-locked-down: &locked-down
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+
+services:
+  db:
+    <<: *locked-down
+    image: docker.io/library/mongo:7
+    user: "999:999" # the "mongodb" user of the image
+    mem_limit: 1g
+    tmpfs: [/tmp]
+    volumes:
+      - db_data:/data/db
+      - db_config:/data/configdb
+    networks: [db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
+
+  server:
+    <<: *locked-down
+    image: handshake-server
+    build: { context: .., dockerfile: deploy/Dockerfile, target: server }
+    mem_limit: 512m
+    environment:
+      MONGO_URL: mongodb://db:27017/handshake
+      JWT_SECRET: ${JWT_SECRET:?set it in deploy/.env}
+      HOST: 0.0.0.0 # inside the container only, no port is published
+      TRUST_PROXY: uniquelocal # the proxy container has a private address
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [db, app]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 2s
+
+  proxy:
+    <<: *locked-down
+    image: handshake-proxy
+    build: { context: .., dockerfile: deploy/Dockerfile, target: proxy }
+    mem_limit: 128m
+    environment:
+      HANDSHAKE_HOST: ${HANDSHAKE_HOST:-handshake.local}
+    ports:
+      - "${HANDSHAKE_PORT:-8443}:8443"
+    volumes:
+      - proxy_data:/data
+      - proxy_config:/config
+    depends_on:
+      server: { condition: service_healthy }
+    networks: [app, front]
+
+networks:
+  # The database has no password, so only the server can reach it.
+  db: { internal: true }
+  # Internal networks have no way out, so a hacked server cannot reach the office network.
+  app: { internal: true }
+  front:
+
+volumes:
+  db_data:
+  db_config:
+  proxy_data:
+  proxy_config:
