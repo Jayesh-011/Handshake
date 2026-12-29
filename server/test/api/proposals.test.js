@@ -65,7 +65,7 @@ test('full flow: endpoints and a decision in one proposal, approved by the other
   assert.deepEqual(await inboxOf(back), []);
 
   const [pending] = await pendingOf(front);
-  assert.deepEqual([pending.waitingFor, pending.answeredByYou], [['a'], false]);
+  assert.deepEqual([pending.waitingFor, pending.answeredByYou], [['front'], false]);
   assert.equal((await pendingOf(back))[0].answeredByYou, true);
 
   assert.equal((await decide(front, body.proposal, 'approve')).body.proposal.status, 'approved');
@@ -136,6 +136,56 @@ test('a project with one dev needs no second approval', async () => {
   projectId = (await devA.call('POST', '/projects', { name: 'Solo' })).body.project._id;
   const agent = await api.newAgent(devA, projectId, 'solo');
   assert.equal((await propose(agent, [endpoint('/x')])).body.proposal.status, 'approved');
+});
+
+test('two agents of one dev: each session must approve', async () => {
+  projectId = (await devA.call('POST', '/projects', { name: 'Own' })).body.project._id;
+  const [one, two] = [
+    await api.newAgent(devA, projectId, 'one'),
+    await api.newAgent(devA, projectId, 'two'),
+  ];
+  const { proposal } = (await propose(one, [endpoint('/orders')])).body;
+  assert.equal(proposal.status, 'pending');
+  assert.equal((await contractOf(one)).version, 0);
+  assert.equal((await decide(one, proposal, 'approve')).body.proposal.status, 'pending');
+  const [seenByTwo] = await pendingOf(two);
+  assert.deepEqual([seenByTwo.waitingFor, seenByTwo.answeredByYou], [['two'], false]);
+  assert.equal((await pendingOf(one))[0].answeredByYou, true);
+  assert.deepEqual((await inboxOf(two)).length, 1); // the proposal, not "Everyone approved"
+
+  assert.equal((await decide(two, proposal, 'approve')).body.proposal.status, 'approved');
+  assert.equal((await contractOf(one)).version, 1);
+
+  const second = (await propose(one, [endpoint('/carts')])).body.proposal;
+  assert.equal((await decide(two, second, 'reject', 'No')).body.proposal.status, 'rejected');
+  assert.equal((await contractOf(one)).version, 1);
+});
+
+test('revoking an agent unblocks proposals, but not for a dev who never answered', async () => {
+  const extra = await api.newAgent(devA, projectId, 'extra');
+  const { proposal } = (await propose(back, [endpoint('/orders')])).body;
+  await decide(front, proposal, 'approve');
+  assert.deepEqual((await pendingOf(front))[0].waitingFor, ['extra']);
+  const revoke = (dev, agent) =>
+    dev.call('DELETE', `/projects/${projectId}/agents/${agent.id}`);
+  assert.equal((await revoke(devA, extra)).status, 204);
+  assert.equal((await Proposal.findById(proposal._id)).status, 'approved');
+
+  const second = (await propose(front, [endpoint('/carts')])).body.proposal;
+  await revoke(devB, back);
+  assert.equal((await Proposal.findById(second._id)).status, 'pending');
+  assert.deepEqual((await pendingOf(front))[0].waitingFor, ['b']);
+});
+
+test('an agent that joins later is told about pending proposals only', async () => {
+  const done = (await propose(back, [endpoint('/old')])).body.proposal;
+  await decide(front, done, 'approve');
+  await propose(back, [endpoint('/orders')]);
+  const late = await api.newAgent(devA, projectId, 'late');
+  const inbox = await inboxOf(late);
+  assert.equal(inbox.length, 1);
+  assert.match(inbox[0], /set POST \/orders/);
+  assert.deepEqual((await pendingOf(late))[0].waitingFor, ['front', 'late']);
 });
 
 test('with three devs all must approve, and removing one unblocks the others', async () => {

@@ -54,7 +54,7 @@ export function Contract({ contracts }) {
       {items.length === 0 && (
         <p className="empty">
           {shown[tab].length === 0
-            ? `No ${tab} yet. They appear here when every developer approved them in their agent.`
+            ? `No ${tab} yet. They appear here when they are approved in every connected agent.`
             : 'Nothing matches your search.'}
         </p>
       )}

@@ -85,6 +85,7 @@ export function projectRoutes(options) {
       { revokedAt: new Date() },
     );
     if (!agent) throw new HttpError(404, 'You have no active agent with this id');
+    await settlePending(req.project.id); // nobody waits for this agent any more
     res.status(204).end();
   });
 
