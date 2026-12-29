@@ -15,7 +15,7 @@ export function Connections({ project, agents, user, reload }) {
     await reload();
   });
   const revoke = ({ _id, name }) =>
-    run(`Revoke ${name}? Its token stops working and cannot be restored.`, `${path}/agents/${_id}`);
+    run(`Revoke ${name}? Its token stops working, and open proposals no longer wait for it.`, `${path}/agents/${_id}`);
   const remove = ({ _id, name }) =>
     run(`Remove ${name}? All of their agents are revoked too.`, `${path}/members/${_id}`);
 

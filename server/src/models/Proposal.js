@@ -20,8 +20,11 @@ const changeSchema = new mongoose.Schema(
   { _id: false, minimize: false },
 );
 
+// Every connected agent answers for itself, even when one developer owns several.
 const decisionSchema = new mongoose.Schema(
   {
+    // Missing in decisions saved before agents answered separately.
+    agent: { type: ObjectId, ref: 'Agent' },
     dev: { type: ObjectId, ref: 'User', required: true },
     decision: { type: String, enum: ['approve', 'reject'], required: true },
     reason: { type: String, trim: true, maxlength: 1000, default: '' },

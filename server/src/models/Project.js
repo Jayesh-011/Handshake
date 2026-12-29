@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-// A contract change needs a yes from every member, so large teams would block each other.
+// A contract change needs a yes from every member and agent, so large teams would block each other.
 export const MAX_MEMBERS = 10;
 
 // Set DEBUG=1 to see these logs.

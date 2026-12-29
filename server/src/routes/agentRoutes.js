@@ -48,10 +48,12 @@ export function agentRoutes({ limits, onProjectChange }) {
   // so nothing is lost if the agent stops before it sees them.
   router.get('/inbox', async (req, res) => {
     const { id, project, createdAt } = req.agent;
+    const pending = await Proposal.distinct('_id', { project, status: 'pending' });
     const messages = await Message.find({
       project,
       readBy: { $ne: id },
-      createdAt: { $gte: createdAt }, // a new agent does not get the old history
+      // A new agent does not get the old history, only the proposals that wait for its answer.
+      $or: [{ createdAt: { $gte: createdAt } }, { kind: 'event', proposal: { $in: pending } }],
     })
       .sort({ _id: 1 })
       .limit(INBOX_SIZE)

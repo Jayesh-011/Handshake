@@ -1,3 +1,4 @@
+import { Agent } from '../models/Agent.js';
 import { Contract } from '../models/Contract.js';
 import { Message } from '../models/Message.js';
 import { Project } from '../models/Project.js';
@@ -39,7 +40,7 @@ export function applyChanges(contract, changes) {
 }
 
 // Creates a proposal. The agent's own developer has already approved it in a dialog,
-// so their approval is saved with it.
+// so the approval is saved with it, for this agent only.
 export async function createProposal(agent, { reason, changes, replaces, dryRun }) {
   debug('createProposal', 'in: agent', agent.id, describe(changes), { replaces, dryRun });
   const { project } = agent;
@@ -69,7 +70,7 @@ export async function createProposal(agent, { reason, changes, replaces, dryRun 
       reason,
       changes,
       keys,
-      decisions: [{ dev: agent.owner, decision: 'approve' }],
+      decisions: [{ agent: agent.id, dev: agent.owner, decision: 'approve' }],
     });
   } catch (err) {
     // Another agent proposed the same item a moment ago.
@@ -101,33 +102,53 @@ async function refuseOverlap(project, keys, except) {
   );
 }
 
-// The pending proposals, each with the names of the developers who did not answer yet.
+// Everyone who has to approve: the active agents, and the members.
+async function findApprovers(projectId) {
+  const [{ members }, agents] = await Promise.all([
+    Project.findById(projectId).populate('members', 'name'),
+    Agent.find({ project: projectId, revokedAt: null }).sort({ _id: 1 }),
+  ]);
+  return { members, agents };
+}
+
+const hasAnswered = (proposal, agentId) =>
+  proposal.decisions.some(({ agent }) => String(agent) === String(agentId));
+
+// The names of those who did not answer yet. Every active agent needs its own answer. A member
+// without an active agent is listed too, so nobody is skipped before they connect one.
+function findMissing(proposal, { members, agents }) {
+  const answeredDevs = new Set(proposal.decisions.map(({ dev }) => String(dev)));
+  const agentOwners = new Set(agents.map(({ owner }) => String(owner)));
+  return [
+    ...agents.filter(({ id }) => !hasAnswered(proposal, id)),
+    ...members.filter(({ id }) => !answeredDevs.has(id) && !agentOwners.has(id)),
+  ].map(({ name }) => name);
+}
+
+// The pending proposals, each with the names of those who did not answer yet.
 export async function listPending(agent) {
-  const [project, proposals] = await Promise.all([
-    Project.findById(agent.project).populate('members', 'name'),
+  const [approvers, proposals] = await Promise.all([
+    findApprovers(agent.project),
     Proposal.find({ project: agent.project, status: 'pending' })
       .sort({ _id: 1 })
       .populate('agent', 'name role'),
   ]);
-  return proposals.map((proposal) => {
-    const answered = new Set(proposal.decisions.map(({ dev }) => String(dev)));
-    const waiting = project.members.filter(({ id }) => !answered.has(id));
-    return {
-      ...proposal.toJSON(),
-      waitingFor: waiting.map(({ name }) => name),
-      answeredByYou: answered.has(String(agent.owner)),
-    };
-  });
+  return proposals.map((proposal) => ({
+    ...proposal.toJSON(),
+    waitingFor: findMissing(proposal, approvers),
+    answeredByYou: hasAnswered(proposal, agent.id),
+  }));
 }
 
-// Saves the decision of the agent's owner. The last needed approval publishes a new version.
+// Saves the decision that the owner made in this agent's session. The last needed approval publishes a new version.
 export async function decideProposal(agent, proposalId, { decision, reason }) {
-  debug('decideProposal', 'in:', { proposalId, dev: String(agent.owner), decision });
+  debug('decideProposal', 'in:', { proposalId, agent: agent.id, decision });
 
   const proposal = await Proposal.findOne({ _id: proposalId, project: agent.project });
   if (!proposal) throw new HttpError(404, 'Proposal not found');
 
-  const updated = await saveDecision(proposal, { dev: agent.owner, decision, reason });
+  const entry = { agent: agent.id, dev: agent.owner, decision, reason };
+  const updated = await saveDecision(proposal, entry);
   if (decision === 'approve') return settle(updated);
 
   const { name } = await User.findById(agent.owner);
@@ -139,7 +160,7 @@ export async function decideProposal(agent, proposalId, { decision, reason }) {
 
 async function saveDecision(proposal, entry) {
   const updated = await Proposal.findOneAndUpdate(
-    { _id: proposal.id, status: 'pending', 'decisions.dev': { $ne: entry.dev } },
+    { _id: proposal.id, status: 'pending', 'decisions.agent': { $ne: entry.agent } },
     {
       $push: { decisions: entry },
       ...(entry.decision === 'reject' && { $set: { status: 'rejected' } }),
@@ -148,26 +169,25 @@ async function saveDecision(proposal, entry) {
   );
   if (updated) return updated;
 
-  // Nothing matched: this dev already decided, or the proposal just closed.
+  // Nothing matched: this agent already decided, or the proposal just closed.
   const latest = await Proposal.findById(proposal.id);
   if (latest.status !== 'pending') throw new HttpError(409, `Proposal is ${latest.status}`);
   if (entry.decision === 'approve') return latest;
   throw new HttpError(409, 'You already approved. Send a new proposal that replaces this one');
 }
 
-// Publishes the proposal when every member approved it. Otherwise it stays pending.
+// Publishes the proposal when every agent and member approved it. Otherwise it stays pending.
 // There are no transactions, because those need a MongoDB replica set. Every step is safe to
 // repeat instead: if the server stops halfway, approving again finishes the work.
 async function settle(proposal) {
-  // Read the members now, in case someone joined or left a moment ago.
-  const { members } = await Project.findById(proposal.project);
-  const approvedBy = new Set(proposal.decisions.map(({ dev }) => String(dev)));
-  const everyoneApproved = members.every((id) => approvedBy.has(String(id)));
+  // Read the approvers now, in case someone joined or left a moment ago.
+  const missing = findMissing(proposal, await findApprovers(proposal.project));
+  const everyoneApproved = missing.length === 0;
   debug('settle', proposal.id, everyoneApproved ? 'everyone approved' : 'still waiting');
   return everyoneApproved ? publish(proposal) : proposal;
 }
 
-// Needed after a member left, because they may have been the last one to answer.
+// Needed after a member left or an agent was revoked, because they may have been the last one to answer.
 export async function settlePending(projectId) {
   const pending = await Proposal.find({ project: projectId, status: 'pending' });
   for (const proposal of pending) await settle(proposal);

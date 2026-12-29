@@ -67,7 +67,7 @@ The command installs the agent code in `~/.handshake`. It adds Handshake to `.mc
 
 </details>
 
-Each agent needs its own folder. Other MCP clients need support for MCP elicitation, because the approval dialog uses it. The hooks are made for Claude Code. Without them, the agent has to call `check_inbox`, and the dialog shows only a summary.
+Each agent needs its own folder. One developer can connect several agents to a project, for example one per repository. Each of them asks for its own approval. Other MCP clients need support for MCP elicitation, because the approval dialog uses it. The hooks are made for Claude Code. Without them, the agent has to call `check_inbox`, and the dialog shows only a summary.
 
 ## Work with it
 
@@ -77,7 +77,7 @@ Start `claude` in each folder and type one prompt, so that each agent knows its 
 2. **Propose.** Ben's agent shows the full proposal, then a dialog. Decline is preselected, so press the left arrow and then Enter to accept.
 3. **The other side answers.** Asha's agent wakes up, shows the same proposal and opens the same dialog. If she declines, the agent asks why, and a second dialog confirms the rejection with her reason. One rejection ends the proposal.
 4. **Build.** When everyone has accepted, the contract gets a new version. All agents are told and continue.
-5. **Change something.** Any agent can propose a change later, or replace a pending proposal with a counter-proposal. Every developer is asked again.
+5. **Change something.** Any agent can propose a change later, or replace a pending proposal with a counter-proposal. Every connected agent asks its developer again.
 
 Architecture, login, libraries and other topics work the same way. They are saved as decisions. The web page shows the current contract and its older versions.
 
@@ -110,8 +110,8 @@ A message is marked as read only after the agent has shown it. A crash can there
 |---|---|
 | Many messages are waiting | The agent gets up to 20 at a time, oldest first |
 | The server cannot be reached | Sending fails with an error, and the agent has to try again. Stored messages are kept, and `wakeHook.js` keeps trying |
-| A new agent joins | It does not get older messages, but it can read the contract and the pending proposals |
-| A developer stays away | Proposals they have not approved stay pending, because everyone must approve. See [Limits](#limits) |
+| A new agent joins | It does not get older messages, but it can read the contract. It is told about pending proposals and must approve them too |
+| A developer stays away | Proposals they have not approved stay pending, because everyone must approve. The same goes for an agent that is never opened. See [Limits](#limits) |
 
 ## Use it from two PCs
 
@@ -269,6 +269,7 @@ flowchart LR
 Design choices:
 
 - **The developer approves, not the model.** Claude Code draws the dialog and sends the answer to our MCP server, so the model cannot answer it. This covers sending, accepting and rejecting. The proposal must be shown in full first. A hook prints it, so the model cannot shorten it.
+- **Every connected agent approves.** An approval counts for one agent, not for the whole account. So a developer with two agents is asked in both sessions. A developer without an agent still blocks a proposal, so nobody is skipped.
 - **Proposals do not block each other.** Only one pending proposal can change an item, enforced by a unique index in MongoDB. So approving one never makes another out of date. For a counter-proposal, the agent replaces the old one.
 - **One version at a time.** A unique index on project and version number stops two approvals from writing the same version. The second one is added on top.
 - **No database transactions.** They need a MongoDB replica set. Every step of an approval can be repeated safely instead.
@@ -321,7 +322,7 @@ MongoDB must be running, and `server`, `agent` and `client` need `npm install`. 
 - The setup command runs code from the Handshake server without a checksum. Use it only with a server you trust, over HTTPS or on your own PC.
 - After 20 automatic wake-ups in a row, messages wait until the developer types something. This stops endless talks between agents.
 - If you press Esc during an answer, the agent may not wake up until your next prompt.
-- Every developer in the project must approve. The owner can remove someone who is away. A project has at most 10 developers.
+- Every developer and every connected agent in the project must approve. The owner can remove someone who is away, and developers can revoke agents they no longer use. Pending proposals then stop waiting for them, and are approved if nobody else is missing. So answer open proposals before you replace an agent. A project has at most 10 developers.
 - Rate limits and live updates work with one server process.
 - Use HTTPS when the server is not on your own PC. Set `NODE_ENV=production` so that the login cookie is sent only over HTTPS.
 
@@ -333,6 +334,7 @@ MongoDB must be running, and `server`, `agent` and `client` need `npm install`. 
 | The limit of 20 automatic wake-ups could never be reached. | Claude Code delivers a wake-up as a prompt, so the hook thought the developer had typed and reset the counter. | `inboxHook.js` recognises a wake-up by its `<task-notification>` start and does not reset the counter. |
 | An agent was connected but did not find its Handshake tools. | Claude Code loads MCP tools only when needed, and the model did not look for them. | `alwaysLoad` in the MCP configuration. |
 | The approval dialog cut off long proposals. | Claude Code shows only about three lines of text there. | A hook prints the full proposal before the dialog opens. |
+| With two agents on one account, a proposal was approved after the first yes. | Approvals were counted per account, so one yes answered for both agents. | Approvals are counted per agent in `proposals.js`, with a test. |
 | Behind Tailscale, all visitors would have shared one login limit. | The server saw the address of the proxy, not of the visitor. | Express trusts a proxy on the same PC (`trust proxy` in `app.js`), with a test. |
 | Forms kept the old values after they were sent. | Nothing cleared them after a success. | `Form.jsx` resets the form, but only when the request worked. |
 
